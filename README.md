@@ -62,4 +62,4 @@ risc-v-workshop/
 **AMRUTHA MADAPA**<br>
 B.Tech ECE, Anurag University, Hyderabad
 
-GitHub: [madhulikabathini](https://github.com/madapaamrutha-svg)
+GitHub: [AMRUTHAMADAPA](https://github.com/madapaamrutha-svg)
