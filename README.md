@@ -59,7 +59,7 @@ risc-v-workshop/
 
 ## Author
 
-**Madhulika Bathini**<br>
+**AMRUTHA MADAPA**<br>
 B.Tech ECE, Anurag University, Hyderabad
 
-GitHub: [madhulikabathini](https://github.com/madhulikabathini)
+GitHub: [madhulikabathini](https://github.com/madapaamrutha-svg)
