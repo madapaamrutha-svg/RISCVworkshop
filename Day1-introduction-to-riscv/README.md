@@ -1,416 +1,280 @@
-# RISC-V Architecture and Instruction Set Simulation
+# Exploring RISC-V: From C Code to Instruction Execution
 
-## Overview
+## Aim
 
-This is my first day of hands-on learning in the RISC-V workshop. I studied how the RISC-V instruction set architecture (ISA) is organised, what a compiler does, and how a program travels from software down to hardware.
+To study the RISC-V instruction set architecture (ISA) and follow a C program through compilation, disassembly and simulation on Spike.
 
-The goal was to see how a C program becomes RISC-V assembly, how a RISC-V processor runs those instructions, and how the Spike simulator lets us check that a program behaves correctly.
+**Tools used:** Ubuntu virtual machine, `gcc`, `riscv64-unknown-elf-gcc`, `riscv64-unknown-elf-objdump`, Spike with the proxy kernel (`pk`).
 
-Along the way I covered the RV64I base integer instructions, the RV64M multiply/divide extension, pseudo instructions, number representation, memory allocation, the stack pointer and the Application Binary Interface (ABI).
+## Contents
 
----
-
-## Table of Contents
-
-1. [Introduction to RISC-V Architecture](#1-introduction-to-risc-v-architecture)
-2. [Software and Hardware Execution Flow](#2-software-and-hardware-execution-flow)
-3. [RISC-V Compiler and Toolchain](#3-risc-v-compiler-and-toolchain)
-4. [Understanding RISC-V Instruction Sets](#4-understanding-risc-v-instruction-sets)
-5. [RV64I Base Integer Instructions](#5-rv64i-base-integer-instructions)
-6. [RV64M Multiplication Extension](#6-rv64m-multiplication-extension)
-7. [Pseudo Instructions](#7-pseudo-instructions)
-8. [Integer Representation and Number Systems](#8-integer-representation-and-number-systems)
-9. [Signed and Unsigned Numbers](#9-signed-and-unsigned-numbers)
-10. [Memory Allocation and Stack Pointer](#10-memory-allocation-and-stack-pointer)
-11. [Application Binary Interface (ABI)](#11-application-binary-interface-abi)
-12. [Compiling and Simulating Programs](#12-compiling-and-simulating-programs)
-13. [Lab: Highest and Lowest Representable Numbers](#13-lab-highest-and-lowest-representable-numbers)
-14. [Results](#14-results)
-15. [Summary](#15-summary)
+- [Part A: The Big Picture](#part-a-the-big-picture)
+- [Part B: Instruction Sets](#part-b-instruction-sets)
+- [Part C: Registers, ABI and Stack](#part-c-registers-abi-and-stack)
+- [Part D: Number Representation](#part-d-number-representation)
+- [Part E: Hands-on Lab](#part-e-hands-on-lab)
+- [What I Learned](#what-i-learned)
 
 ---
 
-## 1. Introduction to RISC-V Architecture
+## Part A: The Big Picture
 
-RISC-V is an open ISA built on Reduced Instruction Set Computer (RISC) ideas. The ISA is the list of instructions a processor is able to understand and carry out.
+### A.1 What is RISC-V?
 
-Main characteristics:
+RISC-V is an open standard ISA built on Reduced Instruction Set Computer (RISC) principles. The ISA is the contract between software and hardware: it lists the instructions a processor must understand.
 
-- Open and freely extensible
-- Small, clean and modular instruction format
-- Available in 32, 64 and 128-bit widths
-- A compact base set that can be grown with optional extensions
-- Used in embedded devices, processors and custom hardware projects
+- Open, free to use and extensible
+- Small base instruction set with optional extensions
+- Defined for 32, 64 and 128-bit widths
+- Used in everything from embedded controllers to larger processors
 
-### RISC-V Architecture and Implementation
+The architecture is separate from its implementation. For example, PicoRV32 is a RISC-V CPU core written in Verilog RTL, which can be taken to a physical chip layout using the qflow flow.
 
-The ISA only describes *what* instructions exist. A separate hardware design actually executes them. The session separated three layers:
+<img width="1917" height="1078" alt="Screenshot 2026-12-12 122725" src="https://github.com/user-attachments/assets/ee855d04-8b5e-46ec-b18a-672868272c87?raw=true" />
 
-- **Architecture**: the RISC-V ISA itself
-- **Implementation**: for example the PicoRV32 CPU core, written in Verilog RTL
-- **Physical design / layout**: the chip layout produced by the qflow flow
+### A.2 From application to hardware
 
-![ISA, RTL implementation and layout overview](images/01_architecture_and_implementation.png)
+| Layer | Job |
+|---|---|
+| Application software | The program the user runs, such as a stopwatch app |
+| System software | The operating system handles I/O, memory and low-level services |
+| Compiler | Turns C code into assembly instructions |
+| Assembler | Turns assembly into binary machine code |
+| Hardware | Executes the machine code |
 
----
+<img width="1882" height="1051" alt="Screenshot 2026-12-12 123039" src="https://github.com/user-attachments/assets/360942cf-0326-4daf-b17e-4f085077f190?raw=true" />
 
-## 2. Software and Hardware Execution Flow
+A line such as `add x6, x10, x6` becomes a bit pattern that the RTL hardware decodes. The RTL is synthesized into a netlist and then laid out physically.
 
-An application reaches the hardware through a chain of steps:
+<img width="1907" height="1075" alt="Screenshot 2026-12-12 123246" src="https://github.com/user-attachments/assets/20429b34-5856-422c-b95b-569429b57cef?raw=true" />
 
-1. The program is written in C.
-2. The compiler turns the C code into assembly.
-3. The assembler turns the assembly into binary machine code.
-4. The processor fetches and executes that machine code.
-5. The hardware carries out the requested operations.
-
-### Key Components
-
-- **Application software**: user programs, such as a stopwatch app.
-- **System software**: the operating system (Windows, Linux, macOS) that deals with input/output, hands out memory and does low-level system work.
-- **Compiler**: translates high-level code into assembly.
-- **Assembler**: translates assembly into machine code.
-- **Hardware**: runs the machine instructions.
-
-![Application to hardware layers](images/02_software_to_hardware_layers.png)
-
-An assembler line such as `add x6, x10, x6` ends up as a binary pattern. RTL hardware understands that pattern, synthesis converts the RTL into a netlist, and the netlist is finally turned into a physical chip layout.
-
-![Assembly to binary to RTL to layout](images/03_assembly_to_layout_flow.png)
-
----
-
-## 3. RISC-V Compiler and Toolchain
-
-A toolchain is the set of programs that together convert source code into instructions a machine can run.
-
-The RISC-V toolchain contains:
-
-- GCC compiler (`riscv64-unknown-elf-gcc`)
-- Assembler
-- Linker
-- Object file tools (`riscv64-unknown-elf-objdump`)
-- Spike simulator, used together with the proxy kernel `pk`
-
-### Compilation Flow
+### A.3 Toolchain
 
 ```
-C Program → Compiler → Assembly Code → Machine Code → Simulation
+C source → Compiler → Assembly → Assembler → Object code → Linker → Executable → Spike
 ```
 
-During the session I compiled C programs using this toolchain and looked at the generated assembly and the program output (screenshots are in Section 12).
+The RISC-V toolchain provides the GCC cross-compiler, assembler, linker and object file utilities. Spike simulates the processor, so programs can be tested without real hardware.
 
 ---
 
-## 4. Understanding RISC-V Instruction Sets
+## Part B: Instruction Sets
 
-RISC-V has one base instruction set plus optional extensions.
-
-| Instruction Set | Description |
+| Group | Purpose |
 |---|---|
 | RV64I | Base 64-bit integer instructions |
-| RV64M | Integer multiply and divide extension |
-| Pseudo Instructions | Easier-to-read assembler shortcuts |
-| Floating-Point (F/D) | Single and double precision floating-point operations |
+| RV64M | Multiplication and division |
+| RV64F / RV64D | Single and double precision floating point |
+| Pseudo instructions | Readable shortcuts handled by the assembler |
 
-![Instruction set overview](images/04_instruction_sets_overview.png)
+<img width="1705" height="1078" alt="Screenshot 2026-12-12 130045" src="https://github.com/user-attachments/assets/f7b4c4e0-2213-4efb-af2d-1852ce2b43f2?raw=true" />
 
----
+### B.1 RV64I: base integer instructions
 
-## 5. RV64I Base Integer Instructions
+RV64I covers addition and subtraction, logic, shifts, loads and stores, and branches and jumps. It has 32 integer registers (`x0` to `x31`), each 64 bits wide, and `x0` always reads as zero.
 
-RV64I is the base integer instruction set for 64-bit RISC-V cores. It provides:
+The `objdump` output below shows instructions such as `lui`, `addi`, `sd`, `ld`, `auipc`, `jalr` and `ret`.
 
-- Integer add and subtract
-- Logical operations
-- Shifts
-- Loads and stores
-- Branches and jumps
+<img width="1845" height="1061" alt="Screenshot 2026-12-12 125830" src="https://github.com/user-attachments/assets/95fe9fba-ac76-4ddf-a9f0-769240fb3492?raw=true" />
 
-### Integer Registers
+<img width="1388" height="737" alt="Screenshot 2026-12-12 130140" src="https://github.com/user-attachments/assets/d331adc6-e131-4c6f-a434-8b7af788c280?raw=true" />
 
-RV64I has 32 general-purpose integer registers, `x0` to `x31`, each 64 bits wide. Register `x0` is permanently tied to zero.
+### B.2 RV64M: multiply and divide
 
-The disassembly below was produced with `riscv64-unknown-elf-objdump -d` and shows common RV64I instructions such as `lui`, `addi`, `sd`, `ld`, `auipc`, `jalr` and `ret`.
-
-![Disassembly showing RV64I instructions](images/05_rv64i_disassembly.png)
-
-![RV64I instruction formats](images/06_rv64i_instruction_formats.png)
-
----
-
-## 6. RV64M Multiplication Extension
-
-RV64M is an optional extension that adds multiply and divide instructions on top of the base integer set.
-
-| Instruction | Description |
+| Instruction | Operation |
 |---|---|
-| MUL | Multiply, keeps the lower 64 bits |
-| MULH | Signed multiply, keeps the upper half |
-| MULHU | Unsigned multiply, keeps the upper half |
-| MULHSU | Signed by unsigned multiply, keeps the upper half |
-| DIV / DIVU | Signed / unsigned divide |
-| REM / REMU | Signed / unsigned remainder |
-| MULW, DIVW, DIVUW, REMW, REMUW | 32-bit (word) versions working on the low 32 bits |
+| `mul` | Lower 64 bits of the product |
+| `mulh` / `mulhu` / `mulhsu` | Upper 64 bits (signed / unsigned / signed × unsigned) |
+| `div` / `divu` | Signed / unsigned division |
+| `rem` / `remu` | Signed / unsigned remainder |
+| `mulw`, `divw`, `divuw`, `remw`, `remuw` | 32-bit word versions |
 
-In the compiled program shown below, `mulw` and `divw` appear because the C code multiplies and divides `int` values.
+`mulw` and `divw` appear when C code multiplies and divides `int` values.
 
-![RV64M instructions in compiled code](images/07_rv64m_instructions.png)
+<img width="1795" height="1071" alt="Screenshot 2026-12-12 130334" src="https://github.com/user-attachments/assets/074eff3f-176c-4eb7-a78b-cff858fe9c66?raw=true" />
 
----
+### B.3 Pseudo instructions
 
-## 7. Pseudo Instructions
-
-Pseudo instructions are shorthand forms offered by the assembler. They make assembly easier to read and are replaced by real RISC-V instructions during assembly.
-
-| Pseudo Instruction | Expands To |
+| Written as | Actually executed as |
 |---|---|
 | `li a0, 10` | `addi a0, x0, 10` |
 | `mv a0, s0` | `addi a0, s0, 0` |
 | `ret` | `jalr x0, 0(ra)` |
 | `nop` | `addi x0, x0, 0` |
 
-`mv`, `li` and `ret` can be spotted in the disassembly screenshots in Sections 5 and 12.
-
 ---
 
-## 8. Integer Representation and Number Systems
+## Part C: Registers, ABI and Stack
 
-People think in decimal, but computers work only with binary (0 and 1).
+### C.1 Application Binary Interface
 
-![Decimal and binary representation](images/08_decimal_binary.png)
+The ABI is the set of rules that lets compiled code work together: register usage, argument passing, return values and stack handling.
 
-### Data Sizes
-
-- 8 bits = 1 byte
-- 2 bytes = 1 halfword (16 bits)
-- 4 bytes = 1 word (32 bits)
-- 8 bytes = 1 doubleword (64 bits)
-
-![Data size units](images/09_data_sizes.png)
-
-### Number of Patterns
-
-With n bits you can form 2ⁿ different patterns: 2 bits give 4, 3 bits give 8, 4 bits give 16, and 64 bits give 2⁶⁴.
-
-![Bit patterns for small widths](images/10_bit_patterns_a.png)
-
-![Bit patterns continued](images/11_bit_patterns_b.png)
-
-### 64-bit Representation
-
-For unsigned integers the range is 0 to 2⁶⁴ − 1, which is 18,446,744,073,709,551,615.
-
-![Unsigned 64-bit range](images/12_unsigned_64bit_a.png)
-
-![Unsigned 64-bit highest value](images/13_unsigned_64bit_b.png)
-
-For signed integers stored in two's complement, the range is −2⁶³ to 2⁶³ − 1.
-
----
-
-## 9. Signed and Unsigned Numbers
-
-**Unsigned numbers**
-
-- Hold only zero and positive values.
-- Every bit adds to the magnitude.
-
-**Signed numbers**
-
-- Hold both positive and negative values.
-- RISC-V stores them in two's complement.
-- If the most significant bit (MSB) is 0 the value is positive; if it is 1 the value is negative.
-
-### Two's Complement
-
-To get the negative of a number:
-
-1. Flip every bit.
-2. Add 1.
-
-The MSB has a negative weight, so a 64-bit value works out as:
-
-```
-(b63 × −2^63) + (b62 × 2^62) + ... + (b1 × 2^1) + (b0 × 2^0)
-```
-
-For instance, −2 is all ones except for the last bit (…1110).
-
-![Two's complement weights for -2](images/17_twos_complement_weights.png)
-
-**Largest signed value:** `0111…1111` = 9,223,372,036,854,775,807 (2⁶³ − 1)
-
-![Largest signed value](images/14_signed_max.png)
-
-**Smallest signed value:** `1000…0000` = −9,223,372,036,854,775,808 (−2⁶³)
-
-![Smallest signed value](images/15_signed_min.png)
-
-Range summary for one RISC-V doubleword:
-
-![Range summary for a doubleword](images/16_range_summary.png)
-
----
-
-## 10. Memory Allocation and Stack Pointer
-
-Memory allocation means setting aside memory for a program's data and for its execution. The stack is the memory area that holds temporary data while functions run.
-
-### Stack Pointer
-
-The stack pointer lives in register `sp` (`x2`). It is used to:
-
-- Handle function calls
-- Hold local variables
-- Save and restore registers (for example `sd ra, 24(sp)` and `ld ra, 24(sp)`)
-- Create and release stack frames (`addi sp, sp, -32` ... `addi sp, sp, 32`)
-
-The slide below points out the stack-pointer instructions in the assembly:
-
-![Stack pointer operations in assembly](images/18_stack_pointer_operations.png)
-
-Running `spike -d` (debug mode) lets you step through instructions and read register values such as `sp`:
-
-![Spike debug mode showing sp](images/19_spike_debug_sp.png)
-
----
-
-## 11. Application Binary Interface (ABI)
-
-The ABI sets the rules that software pieces and the processor follow when working together. It defines:
-
-- How registers are used
-- Function calling conventions
-- How arguments are passed
-- How return values are handed back
-- How the stack is managed
-
-### Register ABI Names
-
-| Register | ABI Name | Role |
+| Register | ABI name | Role |
 |---|---|---|
-| x0 | zero | Always zero |
+| x0 | zero | Constant zero |
 | x1 | ra | Return address |
 | x2 | sp | Stack pointer |
 | x3 | gp | Global pointer |
 | x4 | tp | Thread pointer |
-| x5–x7, x28–x31 | t0–t6 | Temporary registers |
+| x5–x7, x28–x31 | t0–t6 | Temporaries |
 | x8, x9, x18–x27 | s0–s11 | Saved registers |
-| x10–x17 | a0–a7 | Function arguments / return values |
+| x10–x17 | a0–a7 | Arguments (a0, a1 also return values) |
 
-At compile time the ABI is chosen with `-mabi=lp64` (64-bit `long` and pointers) along with `-march=rv64i`.
+The option `-mabi=lp64` selects 64-bit `long` and pointer types.
+
+### C.2 Stack pointer
+
+The stack holds temporary data while functions run, and `sp` (`x2`) points to its top.
+
+- `addi sp, sp, -32` creates a stack frame
+- `sd ra, 24(sp)` saves the return address
+- `ld ra, 24(sp)` restores it
+- `addi sp, sp, 32` frees the frame
+
+<img width="1795" height="1071" alt="Screenshot 2026-12-12 130334" src="https://github.com/user-attachments/assets/a23b1b35-0084-45c6-b325-791662b4b254?raw=true" />
+
+In Spike debug mode (`spike -d`), register values such as `sp` can be checked one instruction at a time.
+
+<img width="1333" height="811" alt="Screenshot 2026-12-13 154406" src="https://github.com/user-attachments/assets/32ef5906-34f8-4998-8399-ddaaaead4223?raw=true" />
 
 ---
 
-## 12. Compiling and Simulating Programs
+## Part D: Number Representation
 
-The practical part used the RISC-V GCC toolchain and the Spike simulator inside an Ubuntu virtual machine.
+### D.1 Bits and data sizes
 
-### Step 1: Write a C Program
+Computers store everything in binary (0 and 1).
 
-I wrote a small C program, `sumton.c`, that adds the numbers from 1 to 100, using a text editor.
+<img width="1270" height="701" alt="Screenshot 2026-12-13 230107" src="https://github.com/user-attachments/assets/0b65ec42-12ef-4253-b07c-d67264ac861f?raw=true" />
 
-![sumton.c source code](images/20_sumton_source_a.png)
+| Size | Bits |
+|---|---|
+| Byte | 8 |
+| Halfword | 16 |
+| Word | 32 |
+| Doubleword | 64 |
 
-![sumton.c in the editor](images/21_sumton_source_b.png)
+<img width="1283" height="671" alt="Screenshot 2026-12-13 230208" src="https://github.com/user-attachments/assets/b2b2b5e2-4878-4666-9bf6-c0000f5b1af2?raw=true" />
 
-### Step 2: Compile and Run Natively
+An n-bit value has 2ⁿ possible patterns, so 64 bits give 2⁶⁴.
 
-First I compiled it with the normal `gcc` and ran `./a.out`. The result was 5050.
+<img width="1397" height="716" alt="Screenshot 2026-12-13 230320" src="https://github.com/user-attachments/assets/3c25deb9-93e0-4cb7-9a92-2bb60c78e9e7?raw=true" />
+
+<img width="1307" height="631" alt="Screenshot 2026-12-13 230334" src="https://github.com/user-attachments/assets/58b0b562-55a1-4f8e-9a51-d0357ae83900?raw=true" />
+
+### D.2 Unsigned numbers
+
+Unsigned numbers hold only zero and positive values. For 64 bits the range is `0` to `2⁶⁴ − 1` (18,446,744,073,709,551,615).
+
+<img width="1317" height="727" alt="Screenshot 2026-12-13 230429" src="https://github.com/user-attachments/assets/ad140c96-acc6-4eaa-8992-5e1601cc521f?raw=true" />
+
+<img width="1270" height="420" alt="Screenshot 2026-12-13 230443" src="https://github.com/user-attachments/assets/5433749d-24c4-4ade-9410-88df414b6267?raw=true" />
+
+### D.3 Signed numbers (two's complement)
+
+To negate a number, invert all its bits and add 1. The most significant bit (MSB) has a negative weight:
 
 ```
+value = (b63 × −2^63) + (b62 × 2^62) + ... + (b1 × 2^1) + (b0 × 2^0)
+```
+
+An MSB of `0` means the number is zero or positive, and `1` means negative. For example, −2 is `111...1110`.
+
+![Two's complement weights for -2](images/17_twos_complement_weights.png?raw=true)
+
+**Largest:** `0111...1111` = 9,223,372,036,854,775,807 (2⁶³ − 1)
+
+<img width="1323" height="688" alt="Screenshot 2026-12-13 230407" src="https://github.com/user-attachments/assets/f7ec3ffb-02b7-4a84-ac19-e503344a8bfd?raw=true" />
+
+**Smallest:** `1000...0000` = −9,223,372,036,854,775,808 (−2⁶³)
+
+<img width="1317" height="727" alt="Screenshot 2026-12-13 230429" src="https://github.com/user-attachments/assets/b56f4d3e-f151-421d-9381-547f9e2e520a?raw=true" />
+
+**Range summary for a doubleword:**
+
+<img width="1270" height="420" alt="Screenshot 2026-12-13 230443" src="https://github.com/user-attachments/assets/4d93d602-9277-44c5-a7e7-2fa22bf07b17?raw=true" />
+
+---
+
+## Part E: Hands-on Lab
+
+### E.1 Sum of numbers from 1 to 100
+
+**Step 1: Write `sumton.c`.**
+
+<img width="1915" height="1065" alt="Screenshot 2026-12-12 223414" src="https://github.com/user-attachments/assets/7ea159e9-8412-4484-9da3-ce24c3bd9616?raw=true" />
+
+<img width="1917" height="1038" alt="Screenshot 2026-12-12 223143" src="https://github.com/user-attachments/assets/70d8b22a-1faa-4df8-8539-127bde3bafc7?raw=true" />
+
+**Step 2: Compile and run natively.** The result is 5050.
+
+```bash
 gcc sumton.c
 ./a.out
 ```
 
-![Native gcc compile and run output](images/22_native_gcc_output.png)
+<img width="1917" height="1078" alt="Screenshot 2026-12-12 223436" src="https://github.com/user-attachments/assets/65ee38de-565e-4f4f-b75c-da9b8ffefe8f?raw=true" />
 
-### Step 3: Compile with the RISC-V Toolchain
+**Step 3: Cross-compile for RISC-V.**
 
-```
+```bash
 riscv64-unknown-elf-gcc -Ofast -mabi=lp64 -march=rv64i -o sumton.o sumton.c
 ```
 
-A wrong flag value gives an "unrecognized command line option" error, and `-march=rv64` by itself is rejected because the ISA string has to start with e, i or g.
+A mistyped option gives an *unrecognized command line option* error. `-march=rv64` alone is rejected because the ISA string needs a base such as `i`, `e` or `g`.
 
-![RISC-V gcc compile and flag errors](images/23_riscv_gcc_compile.png)
+<img width="1917" height="1021" alt="Screenshot 2026-12-13 150244" src="https://github.com/user-attachments/assets/8e54f360-1838-4ada-82da-75c3075693bf?raw=true" />
 
-### Step 4: Run on Spike
+**Step 4: Simulate on Spike.**
 
-```
+```bash
 spike pk sumton.o
 ```
 
-The Spike installation with the proxy kernel (`pk`) is shown below, followed by the output "sum of numbers from 1 to 100 is 5050".
+The output is `sum of numbers from 1 to 100 is 5050`, which matches the native run.
 
-![Spike and pk installation](images/24_spike_pk_install_a.png)
+<img width="1376" height="832" alt="Screenshot 2026-12-13 153431" src="https://github.com/user-attachments/assets/b0933bef-fcfd-49c4-99d8-75f4ae284eaa?raw=true" />
 
-![Spike and pk installation continued](images/25_spike_pk_install_b.png)
+<img width="1376" height="832" alt="Screenshot 2026-12-13 153431" src="https://github.com/user-attachments/assets/d252e862-e83f-49f3-aa64-06f82114015a?raw=true" />
 
-![Running sumton.o on Spike](images/26_spike_run_a.png)
+<img width="1916" height="1012" alt="Screenshot 2026-12-13 150456" src="https://github.com/user-attachments/assets/f0fc5b25-c78b-493e-9d51-50036ac5e4dc?raw=true" />
 
-![Spike output 5050](images/27_spike_run_b.png)
+<img width="1917" height="1021" alt="Screenshot 2026-12-13 151054" src="https://github.com/user-attachments/assets/41c46164-3154-4d9a-b1d9-c75a98f9afbd?raw=true" />
 
-### Step 5: Examine the Assembly
+**Step 5: Disassemble and debug.**
 
-```
+```bash
 riscv64-unknown-elf-objdump -d sumton.o
+spike -d pk sumton.o
 ```
 
-The disassembly is the one discussed in Section 5.
+<img width="1333" height="811" alt="Screenshot 2026-12-13 154406" src="https://github.com/user-attachments/assets/bed245f8-d5c4-44b1-9433-9ee90a4cce4f?raw=true" />
 
-![objdump disassembly of sumton.o](images/28_objdump_sumton_a.png)
+<img width="1301" height="828" alt="Screenshot 2026-12-13 154209" src="https://github.com/user-attachments/assets/868b6b6b-53a0-4518-abe9-e5494edc2870?raw=true" />
 
-![objdump disassembly continued](images/29_objdump_sumton_b.png)
+### E.2 Highest and lowest representable numbers
 
----
+**Unsigned maximum.** The program evaluates `(unsigned long long int)(pow(2,64) - 1)` and prints 18446744073709551615.
 
-## 13. Lab: Highest and Lowest Representable Numbers
+<img width="1367" height="860" alt="Screenshot 2026-12-13 190044" src="https://github.com/user-attachments/assets/1c7186da-4de3-4a8e-9d50-b8bdd21dd4d1?raw=true" />
 
-To confirm the number ranges, I compiled and ran short C programs on Spike.
+Smaller exponents give smaller limits (2¹⁰ − 1 = 1023). Using a signed type can print a negative value such as −1024.
 
-### Unsigned Highest Value
+<img width="1351" height="812" alt="Screenshot 2026-12-13 185307" src="https://github.com/user-attachments/assets/0c33d8b8-74b6-4b21-9170-1886b2ea71a2?raw=true" />
 
-The program evaluates `(unsigned long long int)(pow(2,64) - 1)` and prints it.
+**Signed maximum and minimum.** This program prints the limits of `long long int`.
 
-![Unsigned highest value program](images/30_unsigned_max_program.png)
+<img width="1367" height="860" alt="Screenshot 2026-12-13 190044" src="https://github.com/user-attachments/assets/af3f3554-e4a7-4e29-a843-4cc4abefa66e?raw=true" />
 
-When run, it prints the largest unsigned value, 18446744073709551615. Lowering the exponent gives smaller results (for example 1023 for 2¹⁰ − 1), and switching to a signed type prints a negative number such as −1024.
-
-![Unsigned highest value output](images/31_unsigned_max_output.png)
-
-### Signed Highest and Lowest Values
-
-This program prints the biggest and smallest `long long int` values.
-
-![Signed highest and lowest program](images/32_signed_limits_program.png)
-
-![Signed highest and lowest output](images/33_signed_limits_output.png)
+<img width="1322" height="812" alt="Screenshot 2026-12-13 190059" src="https://github.com/user-attachments/assets/12045f6b-5f84-4ff5-84e7-6606ebffeb5b?raw=true" />
 
 ---
 
-## 14. Results
+## What I Learned
 
-- Understood the basics of RISC-V architecture.
-- Saw how software relates to hardware.
-- Learned what the RISC-V compiler toolchain contains.
-- Studied the RV64I base integer instructions.
-- Explored the RV64M multiply/divide extension.
-- Understood pseudo instructions.
-- Studied signed and unsigned integer representation.
-- Understood binary numbers and two's complement.
-- Learned about memory allocation and stack pointer operations.
-- Explored the Application Binary Interface (ABI).
-- Compiled C programs with the RISC-V toolchain.
-- Looked at assembly output and machine instructions.
-- Ran and debugged programs with the Spike simulator.
-- Checked the highest and lowest 64-bit values by running code.
-
----
-
-## 15. Summary
-
-Day 1 gave me practical experience with RISC-V architecture and with how software turns into hardware execution. I now understand how a high-level program is converted into RISC-V instructions and how the processor runs them.
-
-I also worked through instruction set extensions, binary number representation, memory handling and simulation with Spike. Overall, it deepened my understanding of computer architecture and RISC-V instruction sets.
+- How a C program travels from source code to execution on a RISC-V processor
+- The role of RV64I, RV64M and pseudo instructions
+- How the ABI and stack pointer organise function calls
+- How unsigned and two's complement numbers are represented, verified with 64-bit limit programs
+- How to compile, disassemble, simulate and debug using the RISC-V toolchain and Spike
