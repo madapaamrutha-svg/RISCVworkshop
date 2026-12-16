@@ -301,4 +301,4 @@ The PicoRV32 simulation ends with a `TRAP`, which is the expected termination of
 
 ## Author
 
-**B. Madhulika**, B.Tech ECE
+**M.AMRUTHA**, B.Tech ECE
